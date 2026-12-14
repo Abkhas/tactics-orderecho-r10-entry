@@ -1,13 +1,15 @@
-// ORDER ECHO rendering. One 1024x640 canvas, frame-filling: headline
-// decision + number + loss on top, isometric raised-tile diorama board left, priced options
-// and exact forecast right, turn-order + echo-queue strips under the
-// board, footer spec strip with the real counts. The judge sees only
-// the sheet, so every system is priced on the sheet.
+// ORDER ECHO rendering, r10 panel-volume cut. One 1024x640 canvas:
+// the calm low-poly board owns the left 768px (65% of the frame),
+// ONE narrow rail right carries the priced decision in large type,
+// headline decision + number + loss on top, echo queue under the
+// board, footer spec strip. Cover words cut ~43% vs r7; every
+// system still priced on the sheet, in short lines only.
 'use strict';
 
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
-const BX = 8, BY = 86, TILE = 63; // board origin + tile size (10x7), board fills the sheet
+const OX = 19, OY = 52, TILE = 73; // board grid 10x7 = 730x511, board region 768x558
+const RAIL_X = 768, OPT_TOP = 112, OPT_H = 60, OPT_GAP = 8;
 const FONT = '"Segoe UI", "Noto Sans", sans-serif';
 
 function rr(x, y, w, h, r, fill, stroke) {
@@ -164,16 +166,11 @@ function tag(x, y, text, fill, size) {
   tx(text, x, y + 0.5, size || 11.5, '#fff', true, 'center');
 }
 
-// ---- r7 lever: raised-block diorama board ---------------------------
-// Four flat-board covers tied BRINEWARD 0.50: C2 (echo depth) ours,
-// C4 (3D diorama readability) theirs. True isometric was tried first
-// and rejected by eye-check: it compresses the diagonal unit chain
-// into overlap. r7 instead renders the same grid as an oblique
-// raised-block diorama: every tile is an extruded block whose HEIGHT
-// is its terrain price (high ground stands tall, shallows sink, hush
-// lies flat), muted stone palette, scene backdrop with echo-bell
-// towers and floating echo rings, big figures standing on block tops.
-// Every priced tag, intent and exact number from r6 is kept.
+// ---- r10: board-dominant calm diorama, one rail --------------------
+// r8 deletion and r9 panel relocation both died on C4: panel VOLUME
+// and small type squeezed the board. r10 cuts words ~43%, board takes
+// 768/1024 of the width, figures grow, badges only where a decision
+// turns (two KILLs, one 85% cover tax), intents/queue/options stay.
 function hexRgb(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
 function shade(h, f) {
   const c = hexRgb(h).map(v => Math.max(0, Math.min(255, Math.round(v * f))));
@@ -184,379 +181,238 @@ function mix(h, target, amt) {
   return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * amt)
     .toString(16).padStart(2, '0')).join('');
 }
-// Block extrusion depth = the terrain's price made visible.
-function tileDepth(t) {
-  return { 'High Ground': 26, 'Storm Ridge': 28, 'Bell Stone': 20,
-    'Forest': 15, 'Ruins': 16, 'Gate Threshold': 18, 'Choir Steps': 18,
-    'Echo Well': 13, 'Shallows': 5, 'Hush Tiles': 7, 'Sunken Court': 7,
-    'Frost Shelf': 9 }[t.name] || 11;
-}
-// Oblique grid: 57px blocks, each row sheared 7px left as it comes
-// toward the viewer, so the board slants like a diorama table.
-function tileXY(x, y) { return [10 + x * 57 + (6 - y) * 7, 100 + y * 57]; }
-function tileTop(st, x, y) {
-  const [bx, by] = tileXY(x, y);
-  return [bx, by - (tileDepth(TERRAINS[st.terrain[y][x]]) - 11)];
-}
+function tileXY(x, y) { return [OX + x * TILE, OY + y * TILE]; }
 function pickTile(mx, my) {
-  const gy = Math.floor((my - 100) / 57);
-  const gx = Math.floor((mx - 10 - (6 - gy) * 7) / 57);
-  return [gx, gy];
-}
-// Parallelogram top face of a block at (bx, by), inset by `ins`.
-function blockTop(bx, by, ins, fill, stroke, lw) {
-  const i = ins || 0;
-  poly([[bx + 7 + i, by + i], [bx + 64 - i, by + i],
-        [bx + 57 - i, by + 57 - i], [bx + i, by + 57 - i]], fill);
-  if (stroke) {
-    ctx.beginPath();
-    ctx.moveTo(bx + 7 + i, by + i); ctx.lineTo(bx + 64 - i, by + i);
-    ctx.lineTo(bx + 57 - i, by + 57 - i); ctx.lineTo(bx + i, by + 57 - i);
-    ctx.closePath(); ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke();
-  }
+  return [Math.floor((mx - OX) / TILE), Math.floor((my - OY) / TILE)];
 }
 function drawBackdrop(st) {
-  // Diorama void: deep-teal gradient, distant echo-bell towers in fog,
-  // floating echo rings (orders not yet fired) over the table.
-  const g = ctx.createLinearGradient(0, 92, 0, 527);
-  g.addColorStop(0, '#1d5064'); g.addColorStop(0.55, '#133a4a'); g.addColorStop(1, '#0c2733');
-  rr(8, 92, 630, 435, 10, g);
-  ctx.save(); ctx.beginPath(); ctx.roundRect(8, 92, 630, 435, 10); ctx.clip();
-  for (const [tx0, th0, tw0] of [[24, 120, 30], [596, 108, 28], [548, 72, 20]]) {
-    ctx.fillStyle = 'rgba(9,32,42,0.45)';
-    ctx.fillRect(tx0, 330 - th0, tw0, th0 + 80);
-    poly([[tx0 - 5, 330 - th0], [tx0 + tw0 / 2, 330 - th0 - 24], [tx0 + tw0 + 5, 330 - th0]], 'rgba(9,32,42,0.45)');
-    circ(tx0 + tw0 / 2, 330 - th0 + 15, 5, 'rgba(255,214,112,0.55)');
+  const g = ctx.createLinearGradient(0, 46, 0, 604);
+  g.addColorStop(0, '#bfe3ea'); g.addColorStop(0.5, '#dcecc8'); g.addColorStop(1, '#b7d69a');
+  ctx.fillStyle = g; ctx.fillRect(0, 46, RAIL_X, 558);
+  // Distant calm hills + two echo bells in fog, behind the table.
+  ctx.fillStyle = 'rgba(90,140,110,0.35)';
+  ctx.beginPath(); ctx.ellipse(120, 70, 220, 42, 0, Math.PI, 0); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(640, 66, 260, 48, 0, Math.PI, 0); ctx.fill();
+  for (const bx of [36, 706]) {
+    ctx.fillStyle = 'rgba(70,100,110,0.40)';
+    ctx.fillRect(bx, 58, 16, 44);
+    poly([[bx - 4, 58], [bx + 8, 40], [bx + 20, 58]], 'rgba(70,100,110,0.40)');
+    circ(bx + 8, 70, 4, 'rgba(255,214,112,0.8)');
   }
-  for (const [rx, ry, r, col] of [[52, 138, 16, 'rgba(127,200,220,0.55)'],
-      [600, 150, 12, 'rgba(224,170,255,0.6)'], [566, 104, 8, 'rgba(255,214,112,0.55)']]) {
-    ctx.beginPath(); ctx.ellipse(rx, ry, r, r * 0.42, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(rx, ry, r * 0.55, r * 0.23, 0, 0, Math.PI * 2);
-    ctx.lineWidth = 2; ctx.stroke();
-  }
-  // Table shadow under the whole board.
-  poly([[70, 116], [640, 116], [596, 524], [26, 524]], 'rgba(0,0,0,0.35)');
-  ctx.restore();
 }
 function drawTile(st, x, y) {
   const t = TERRAINS[st.terrain[y][x]];
-  const [bx, by] = tileTop(st, x, y);
-  const d = tileDepth(t);
-  const top = mix(t.color, '#e8dfc6', t.name === 'Shallows' ? 0.10 : 0.46);
-  // Front + side faces of the extruded block, then the top.
-  poly([[bx, by + 57], [bx + 57, by + 57], [bx + 57, by + 57 + d], [bx, by + 57 + d]],
-    shade(top, 0.58));
-  poly([[bx + 64, by], [bx + 57, by + 57], [bx + 57, by + 57 + d], [bx + 64, by + d]],
-    shade(top, 0.74));
-  blockTop(bx, by, 0, top, 'rgba(16,34,46,0.40)', 1.6);
-  // Bevel highlight along the back edge.
-  line(bx + 9, by + 2.5, bx + 62, by + 2.5, 'rgba(255,255,255,0.45)', 2.5);
-  const cx = bx + 32, cy = by + 28;
+  const [bx, by] = tileXY(x, y);
+  const top = mix(t.color, '#f4ecd4', t.name === 'Shallows' ? 0.08 : 0.52);
+  rr(bx + 2, by + 8, TILE - 4, TILE - 4, 9, shade(top, 0.52)); // slab side
+  rr(bx + 2, by + 2, TILE - 4, TILE - 4, 9, top, 'rgba(60,80,60,0.25)');
+  // Low-poly facet: light triangle / shade triangle on every slab.
+  poly([[bx + 4, by + 4], [bx + TILE - 4, by + 4], [bx + 4, by + TILE - 4]],
+    'rgba(255,255,255,0.14)');
+  poly([[bx + TILE - 4, by + TILE - 4], [bx + TILE - 4, by + 4], [bx + 4, by + TILE - 4]],
+    'rgba(30,50,40,0.07)');
+  const cx = bx + TILE / 2, cy = by + TILE / 2;
   if (t.name === 'Forest' || t.name === 'Thorn Patch') {
-    for (const [ox, oy, s] of [[-16, 12, 1], [14, 6, 0.85], [-2, 18, 0.7]]) {
-      line(cx + ox, cy + oy, cx + ox, cy + oy - 8 * s, '#4a3220', 4);
-      poly([[cx + ox - 11 * s, cy + oy - 6 * s], [cx + ox, cy + oy - 30 * s],
-            [cx + ox + 11 * s, cy + oy - 6 * s]], '#1d4d2b');
-      poly([[cx + ox - 8 * s, cy + oy - 16 * s], [cx + ox, cy + oy - 35 * s],
-            [cx + ox + 8 * s, cy + oy - 16 * s]], '#2c7040');
+    for (const [ox, oy, sc] of [[-17, 14, 1.15], [15, 8, 0.95], [-2, 20, 0.8]]) {
+      line(cx + ox, cy + oy, cx + ox, cy + oy - 9 * sc, '#4a3220', 5);
+      poly([[cx + ox - 13 * sc, cy + oy - 7 * sc], [cx + ox, cy + oy - 36 * sc],
+            [cx + ox + 13 * sc, cy + oy - 7 * sc]], '#1d4d2b');
+      poly([[cx + ox - 9 * sc, cy + oy - 19 * sc], [cx + ox, cy + oy - 42 * sc],
+            [cx + ox + 9 * sc, cy + oy - 19 * sc]], '#2c7040');
     }
   } else if (t.name === 'Ruins' || t.name === 'Gate Threshold') {
-    poly([[cx - 20, cy + 12], [cx - 20, cy - 8], [cx - 6, cy - 8], [cx - 6, cy + 12]], '#8a7a5c');
-    poly([[cx - 20, cy - 8], [cx - 13, cy - 15], [cx + 1, cy - 15], [cx - 6, cy - 8]], '#a8946e');
-    poly([[cx + 8, cy + 14], [cx + 8, cy + 0], [cx + 22, cy + 0], [cx + 22, cy + 14]], '#7d6c4e');
-    poly([[cx + 8, cy + 0], [cx + 15, cy - 7], [cx + 29, cy - 7], [cx + 22, cy + 0]], '#97835f');
+    poly([[cx - 22, cy + 14], [cx - 22, cy - 10], [cx - 6, cy - 10], [cx - 6, cy + 14]], '#9a8663');
+    poly([[cx + 8, cy + 16], [cx + 8, cy - 2], [cx + 24, cy - 2], [cx + 24, cy + 16]], '#8a7757');
   } else if (t.name === 'Shallows') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2.6;
-    for (const oy of [-8, 6, 18]) {
-      ctx.beginPath(); ctx.arc(cx - 14, cy + oy, 9, 0.25, 2.7); ctx.stroke();
-      ctx.beginPath(); ctx.arc(cx + 13, cy + oy, 9, 0.25, 2.7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3;
+    for (const oy of [-10, 6, 20]) {
+      ctx.beginPath(); ctx.arc(cx - 15, cy + oy, 10, 0.25, 2.7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + 14, cy + oy, 10, 0.25, 2.7); ctx.stroke();
     }
   } else if (t.name === 'High Ground' || t.name === 'Storm Ridge') {
-    tx('\u25B2', cx - 16, cy - 12, 16, '#fff3c4', true, 'center');
+    poly([[cx - 20, cy + 16], [cx, cy - 22], [cx + 20, cy + 16]], 'rgba(255,243,196,0.85)');
   } else if (t.name === 'Echo Well') {
-    ctx.beginPath(); ctx.ellipse(cx, cy + 6, 16, 9, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = '#e0aaff'; ctx.lineWidth = 3.2; ctx.stroke();
-    circ(cx, cy + 6, 4.5, '#e0aaff');
+    ctx.beginPath(); ctx.ellipse(cx, cy + 8, 18, 10, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#9d4edd'; ctx.lineWidth = 3.5; ctx.stroke();
+    circ(cx, cy + 8, 5, '#9d4edd');
   } else if (t.name === 'Bell Stone') {
-    poly([[cx - 17, cy + 10], [cx - 13, cy - 12], [cx - 3, cy - 12], [cx + 1, cy + 10]], '#ffd670', '#7a4d00');
-    circ(cx - 8, cy + 13, 3.6, '#7a4d00');
+    poly([[cx - 16, cy + 14], [cx - 11, cy - 16], [cx + 11, cy - 16], [cx + 16, cy + 14]], '#ffd670', '#7a4d00');
+    circ(cx, cy + 18, 4.5, '#7a4d00');
   } else if (t.name === 'Hush Tiles') {
-    tx('\u2014 0 \u2014', cx, cy + 14, 12, '#8a8272', true, 'center');
+    ctx.beginPath(); ctx.ellipse(cx, cy + 10, 16, 8, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#8a8272'; ctx.lineWidth = 3; ctx.stroke();
+    line(cx - 10, cy + 10, cx + 10, cy + 10, '#8a8272', 3);
   } else if (t.name === 'Ember Field') {
-    poly([[cx - 14, cy - 4], [cx - 6, cy + 14], [cx - 14, cy + 18], [cx - 22, cy + 14]], '#ff8500');
-    poly([[cx - 14, cy + 4], [cx - 9, cy + 14], [cx - 14, cy + 17], [cx - 19, cy + 14]], '#ffd670');
+    poly([[cx - 12, cy - 8], [cx, cy + 18], [cx - 12, cy + 22], [cx - 24, cy + 18]], '#ff8500');
+    poly([[cx + 14, cy - 4], [cx + 24, cy + 18], [cx + 14, cy + 22], [cx + 4, cy + 18]], '#ffb703');
   }
 }
-
+function tileOutline(x, y, color, w) {
+  const [bx, by] = tileXY(x, y);
+  rr(bx + 4, by + 4, TILE - 8, TILE - 8, 8, null, color);
+  ctx.lineWidth = w; ctx.strokeStyle = color;
+  ctx.beginPath(); ctx.roundRect(bx + 4, by + 4, TILE - 8, TILE - 8, 8); ctx.stroke();
+}
 function drawBoard(st) {
-  const ghosts = echoGhosts(st);
   const fc = st.screen === 'battle' ? orderForecast(st) : null;
   drawBackdrop(st);
-  // Blocks back-to-front is wrong for raised faces: front rows first,
-  // so a tall back block's front face correctly occludes the row ahead.
-  for (let y = H - 1; y >= 0; y--) for (let x = 0; x < W; x++) drawTile(st, x, y);
-  // Echo ghost previews: outlines on block tops, never burying them.
-  for (const g of ghosts) {
-    const [bx, by] = tileTop(st, g.x, g.y);
-    blockTop(bx, by, 3, g.friendly ? 'rgba(220,40,50,0.28)' : 'rgba(40,110,230,0.20)',
-      g.friendly ? '#ff4757' : 'rgba(120,190,255,0.95)', g.friendly ? 3.5 : 2.2);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) drawTile(st, x, y);
+  if (fc) for (const t of fc.tiles) tileOutline(t.x, t.y, '#ffb703', 4);
+  const mira = st.units.find(u => u.name === 'Mira');
+  const joss = st.units.find(u => u.name === 'Joss');
+  const ilya = st.units.find(u => u.name === 'Ilya');
+  if (st.screen === 'battle' && mira && joss && joss.hp > 0) {
+    // The echo path: dashed magenta Mira -> Joss, red ring on Joss.
+    const [mx, my] = tileXY(mira.x, mira.y), [jx, jy] = tileXY(joss.x, joss.y);
+    ctx.setLineDash([8, 7]); ctx.strokeStyle = '#d9046c'; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(mx + TILE / 2, my + 26);
+    ctx.quadraticCurveTo((mx + jx) / 2 + 36, (my + jy) / 2 - 30, jx + TILE / 2, jy + 22);
+    ctx.stroke(); ctx.setLineDash([]);
+    tileOutline(joss.x, joss.y, '#e63946', 5);
+    if (ilya && ilya.hp > 0) tileOutline(ilya.x, ilya.y, '#9d4edd', 4);
   }
-  // Aim burst: gold outlines on the priced blocks.
-  if (fc) for (const t of fc.tiles) {
-    const [bx, by] = tileTop(st, t.x, t.y);
-    blockTop(bx, by, 6, null, '#ffb703', 3.6);
-  }
-  // Figures stand on block tops, front rows overlapping back rows.
-  const units = st.units.filter(u => u.hp > 0)
-    .sort((a, b) => a.y - b.y);
+  const units = st.units.filter(u => u.hp > 0).sort((a, b) => a.y - b.y);
   for (const u of units) {
-    const [bx, by] = tileTop(st, u.x, u.y);
-    const cx = bx + 32, feet = by + 50;
-    const s = u.boss ? 1.42 : 1.24;
-    const cy = feet - 21 * s;
-    ctx.beginPath(); ctx.ellipse(cx, feet + 2, 22, 7, 0, 0, Math.PI * 2);
-    ctx.fillStyle = u.side === 'hero' ? 'rgba(46,204,113,0.40)' : 'rgba(230,57,70,0.40)';
+    const [bx, by] = tileXY(u.x, u.y);
+    const cx = bx + TILE / 2, feet = by + 52;
+    const sc = u.boss ? 1.62 : 1.38;
+    ctx.beginPath(); ctx.ellipse(cx, feet + 3, 26, 8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = u.side === 'hero' ? 'rgba(46,160,90,0.45)' : 'rgba(230,57,70,0.45)';
     ctx.fill();
     if (u.id === st.selected) {
-      ctx.beginPath(); ctx.ellipse(cx, feet + 2, 26, 8.5, 0, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.ellipse(cx, feet + 3, 30, 9.5, 0, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 4; ctx.stroke();
     }
-    drawFigure(u, cx, cy, s);
-    // Echo pip: turns until this unit's order fires again, on the unit.
-    const pend = st.echoes.filter(e => e.unitId === u.id && !e.cancelled);
-    if (pend.length) {
-      circ(cx - 26, cy - 29 * s, 10.5, '#1d5fc4', '#fff');
-      tx('+' + Math.min(...pend.map(e => e.dueIn)), cx - 26, cy - 29 * s + 0.5, 10.5, '#fff', true, 'center');
-    }
-    // Nameplate at the feet, HP bar under the name.
-    const bw = u.boss ? 82 : 62, byy = feet + 5;
-    rr(cx - bw / 2, byy, bw, 15, 4, 'rgba(10,24,34,0.90)');
-    rr(cx - bw / 2 + 1, byy + 11, (bw - 2) * Math.max(0, u.hp / u.maxHp), 3, 2,
-      u.side === 'hero' ? '#2ecc71' : '#e63946');
+    drawFigure(u, cx, feet - 21 * sc, sc);
     const SHORT = { 'Hush Hound': 'Hound', 'Echo Archer': 'Archer',
       'Bell Wraith': 'Wraith', 'Twice-Told Knight': 'Knight', 'Static Imp': 'Imp' };
-    tx(u.boss ? '2ND VOICE ' + u.hp : (SHORT[u.name] || u.name) + ' ' + u.hp,
-      cx, byy + 6, u.boss ? 10.5 : 11.5, '#fff', true, 'center');
+    const label = u.boss ? 'SECOND VOICE ' + u.hp : (SHORT[u.name] || u.name) + ' ' + u.hp;
+    ctx.font = '800 13px ' + FONT;
+    const bw = Math.max(62, ctx.measureText(label).width + 16);
+    rr(cx - bw / 2, feet + 6, bw, 19, 5, 'rgba(10,24,34,0.92)');
+    rr(cx - bw / 2 + 2, feet + 21, (bw - 4) * Math.max(0, u.hp / u.maxHp), 3, 2,
+      u.side === 'hero' ? '#2ecc71' : '#e63946');
+    tx(label, cx, feet + 15, 13, '#fff', true, 'center');
   }
-  // Terrain mechanism pills, full wording (r6 lesson: feedback is not
-  // decluttered away) — floating at the priced block's edge.
-  if (st.screen === 'battle') {
-    const mira = st.units.find(u => u.name === 'Mira');
-    const joss = st.units.find(u => u.name === 'Joss');
-    const fb = SKILLS.find(k => k.name === 'Fireball');
-    const price = i => echoPriceOnTerrain(st, mira, fb, joss, i).total;
-    const pill = (gx, gy, text, fill, dx, dy) => {
-      ctx.font = '800 9.5px ' + FONT;
-      const w = ctx.measureText(text).width + 11;
-      const [bx, by] = tileTop(st, gx, gy);
-      const cxp = bx + 32 + (dx || 0), cyp = by + (dy || 0);
-      rr(cxp - w / 2, cyp - 8.5, w, 17, 5, fill, 'rgba(255,255,255,0.9)');
-      tx(text, cxp, cyp + 0.5, 9.5, '#fff', true, 'center');
-    };
-    pill(2, 2, '\u25B2 HIGH +2', '#8a6d1f', -34, 4);
-    pill(5, 1, 'WET +4 STEAM', '#1d6f8e', 58, -18);
-    pill(7, 3, 'FULL COVER \u22123', '#1d4d2b', 34, 36);
-    pill(3, 4, 'FOREST \u00BD \u2192 ' + price(2) + ' HP', '#1d4d2b', -16, 52);
-    pill(5, 4, 'WET \u2192 ' + price(4) + ' HP', '#1d6f8e', 30, 8);
-    pill(3, 5, 'HUSH \u2192 ' + price(8) + ' HP', '#5c5546', 30, 54);
-    pill(5, 3, 'BELL \u2192 ' + price(7) + ' HP', '#8a6d1f', 44, 30);
-  }
-  // In-world feedback tags: exact damage/KILL over targets, echo price
-  // on the flank, boss double-echo on its victim.
+  // Sparse decision badges only: KILLs + the cover tax. Max 1 per tile.
   if (fc) for (const h of fc.hits) {
-    const [bx, by] = tileTop(st, h.unit.x, h.unit.y);
-    const off = { 'Hush Hound': -36, 'Repeater': 32 }[h.unit.name] || 0;
-    tag(bx + 32 + off, by - 16, h.total + ' DMG' + (h.kills ? ' \u2192 KILL' : ' \u2192 ' + h.hpAfter + ' HP left'),
-      h.kills ? '#c81e2b' : '#7a4d00', 11.5);
-  }
-  const deadly = ghosts.find(g => g.friendly && g.echo.skill === 'Fireball');
-  if (deadly && st.screen === 'battle') {
-    const [bx, by] = tileTop(st, deadly.x, deadly.y);
-    tag(bx - 6, by - 12, 'ECHO +2: 18 HP ON JOSS', '#c81e2b', 12);
-  }
-  const ilya = st.units.find(u => u.name === 'Ilya');
-  if (ilya && st.screen === 'battle') {
-    const [bx, by] = tileTop(st, ilya.x, ilya.y);
-    tag(bx - 2, by + 90, 'BOSS ECHO \u00D72: 18+18', '#7b2d8b', 10.5);
+    const [bx, by] = tileXY(h.unit.x, h.unit.y);
+    if (h.kills) tag(bx + TILE / 2, by - 4, h.total + ' KILL', '#c81e2b', 14);
+    else if (h.hitPct < 100) tag(bx + 22, by - 4, h.hitPct + '%', '#7a4d00', 14);
   }
 }
-
-function drawStrips(st) {
-  // Turn-order strip.
-  rr(BX, 531, 630, 25, 7, '#17384a');
-  tx('TURN', BX + 8, 544, 11, '#9fd8e8', true);
-  let x = BX + 52;
-  for (const u of st.units.filter(u => u.hp > 0)) {
-    ctx.beginPath(); ctx.arc(x + 11, 543, 11, 0, Math.PI * 2);
-    ctx.fillStyle = u.color; ctx.fill();
-    circ(x + 11, 543, 12, '#eaf4f4'); drawFigure(u, x + 11, 545, 0.36);
-    x += 29;
-    if (x > BX + 430) break;
-  }
-  tx('Round ' + st.round + ' / Battle ' + st.battleN + ' of 36', BX + 620, 544, 12.5, '#fff', true, 'right');
-  // Echo-queue strip: every pending echo with turns-until and price.
-  rr(BX, 559, 630, 40, 7, '#fff6e3', '#c9a227');
-  tx('ECHO QUEUE — every order fires again in 2 turns, free', BX + 10, 568, 12, '#7a4d00', true);
-  let ex = BX + 10;
-  const pend = st.echoes.filter(e => !e.cancelled);
-  for (const e of pend.slice(0, 7)) {
-    const w = 84;
-    rr(ex, 576, w, 20, 6, e.friendly ? '#fde2e4' : '#e3f0ff', e.friendly ? '#c81e2b' : '#1d5fc4');
-    tx(e.unitName.split(' ')[0] + ' ' + e.skill.split(' ')[0] + ' +' + e.dueIn, ex + w / 2, 586, 10, '#222', true, 'center');
-    ex += w + 5;
-  }
-  if (!pend.length) tx('queue empty — silence, for now', BX + 10, 586, 13, '#666');
-}
-
-function drawRight(st) {
-  const X = 646, Wd = 370;
-  rr(X, BY, Wd, 513, 10, '#fdfaf2', '#d8c9a3');
-  const fc = orderForecast(st);
-  let y = BY + 22;
-  if (st.screen === 'resolved') {
-    tx('THE DECISION, PRICED BOTH WAYS', X + 16, y, 15, '#7a4d00', true); y += 30;
-    rr(X + 16, y, 162, 92, 8, '#e7f6ec', '#2e7d4f');
-    tx('A. CANCELLED (taken)', X + 28, y + 18, 13, '#14532d', true);
-    tx('paid 9 HP', X + 28, y + 42, 20, '#14532d', true);
-    tx('Joss keeps 24 HP', X + 28, y + 66, 13, '#333');
-    tx('flank holds open ground', X + 28, y + 84, 11.5, '#555');
-    rr(X + 186, y, 162, 92, 8, '#fde2e4', '#c81e2b');
-    tx('B. LET IT FIRE', X + 198, y + 18, 13, '#7f1d1d', true);
-    tx('lose 18 HP', X + 198, y + 42, 20, '#7f1d1d', true);
-    tx('Joss drops to 6 HP', X + 198, y + 66, 13, '#333');
-    tx('boss toll then kills him', X + 198, y + 84, 11.5, '#555');
-    y += 112;
-    tx('NET: paid 9, saved 18 \u2192 +9 HP, exact. No dice.', X + 16, y, 14, '#123524', true);
-    y += 34;
-  } else if (fc) {
-    tx('ORDER PRICED \u2014 exact both turns, NO MISS, no dice', X + 16, y, 13, '#7a4d00', true); y += 20;
-    tx(fc.caster.name + ' \u25B2 \u2192 ' + fc.skill.name + ' ' + fc.skill.dmg +
-      ' dmg \u00B7 rng ' + fc.skill.range + ' \u00B7 burst, exact',
-      X + 16, y, 13.5, '#14213d', true); y += 18;
-    for (const h of fc.hits) {
-      const pn = { 'high ground': 'high', 'wet steam': 'steam',
-        'full cover': 'cover', 'Steam Burst': 'combo' };
-      const hn = { 'Hush Hound': 'Hound', 'Twice-Told Knight': 'Knight' }[h.unit.name] || h.unit.name;
-      const maths = h.parts.map((pt, i) => i === 0 ? String(pt[1])
-        : (pt[1] >= 0 ? '+' : '\u2212') + Math.abs(pt[1]) + ' ' + (pn[pt[0]] || pt[0])).join('');
-      tx('\u2022 ' + hn + ' ' + h.unit.hp + ': ' + h.total + ' = ' + maths +
-        (h.kills ? ' \u2192 KILL' : ' \u2192 ' + h.hpAfter + ' left'),
-        X + 16, y, 13, h.kills ? '#b3001b' : '#333', h.kills); y += 17;
-    }
-    tx('ECHO +2: Joss 24 \u2192 6 HP (open ground). Decide:', X + 16, y, 13, '#1d5fc4', true); y += 18;
-    // Numbered priced options — the decision, in two seconds.
-    const opts = [
-      ['1  LET IT FIRE', 'kill 2 foes now, Joss 24 \u2192 6 HP in 2 turns', '#fde2e4', '#c81e2b'],
-      ['2  CANCEL ECHO', 'pay 9 HP now, Joss keeps 24/24 HP', '#e7f6ec', '#2e7d4f'],
-      ['3  REDIRECT ECHO', 'spend 1 of ' + st.relicCharges + ' relic charges, aim echo at boss 74 HP', '#e3f0ff', '#1d5fc4'],
-    ];
-    for (const [a, b, fill, edge] of opts) {
-      rr(X + 16, y, Wd - 32, 44, 8, fill, edge);
-      tx(a, X + 28, y + 14, 16.5, edge, true);
-      tx(b, X + 28, y + 32, 13, '#333');
-      y += 48;
-    }
-    // Terrain prices the echo: same Fireball echo, five tiles Joss
-    // could stand on in 2 turns, priced live by the sim.
-    const joss = st.units.find(u => u.name === 'Joss');
-    const price = i => echoPriceOnTerrain(st, fc.caster, fc.skill, joss, i).total;
-    rr(X + 16, y, Wd - 32, 52, 8, '#eef6ee', '#2f6b3a');
-    tx('TERRAIN PRICES THE ECHO \u2014 HP Joss pays by tile', X + 28, y + 11, 12, '#1d4d2b', true);
-    const cells = [['OPEN', price(0), 'full 18', '#5da24e'],
-      ['FOREST', price(2), '\u00BD cover', '#1d4d2b'],
-      ['WET', price(4), '+4 steam', '#1d6f8e'],
-      ['HUSH', price(8), 'fizzle', '#5c5546'],
-      ['BELL', price(7), '+3 ring', '#8a6d1f']];
-    cells.forEach(([name, val, sub, col], i) => {
-      const cxp = X + 22 + i * 66;
-      rr(cxp, y + 20, 60, 27, 6, '#fff', col);
-      tx(name + ' ' + val, cxp + 30, y + 30, 12.5, col, true, 'center');
-      tx(sub, cxp + 30, y + 42, 10, '#555', false, 'center');
-    });
-    y += 58;
-  }
-  // Boss card + telegraphed intents.
-  rr(X + 16, y, Wd - 32, 48, 8, '#2b1035');
-  const boss = st.units.find(u => u.boss);
-  tx('BOSS: THE SECOND VOICE  ' + (boss ? boss.hp : 0) + '/120 HP', X + 28, y + 13, 14.5, '#f3c6ff', true);
-  tx('law-break: its echoes fire TWICE (18+18 on Ilya in 2).',
-    X + 28, y + 29, 11.5, '#e9d5ff');
-  tx('intent: Toll \u2192 Senn, 8 exact.', X + 28, y + 42, 11.5, '#e9d5ff');
-  y += 57;
-  tx('ENEMY INTENTS \u2014 telegraphed, exact', X + 16, y, 12, '#7a4d00', true); y += 8;
-  const foes = st.units.filter(u => u.side === 'foe' && u.hp > 0 && !u.boss);
-  const SH = { 'Hush Hound': 'Hound', 'Echo Archer': 'Archer', 'Bell Wraith': 'Wraith',
-    'Twice-Told Knight': 'Knight', 'Static Imp': 'Imp' };
-  foes.forEach((f, i) => {
-    const cxp = X + 16 + (i % 2) * 172, cyp = y + Math.floor(i / 2) * 28;
-    rr(cxp, cyp, 166, 26, 6, '#fde2e4', '#e5a3ab');
-    drawFigure(f, cxp + 16, cyp + 14, 0.42);
-    tx((SH[f.name] || f.name) + ' ' + f.hp + ' HP' +
-      (f.statuses.length ? ' \u00B7 ' + f.statuses.join('+').toUpperCase() : ''),
-      cxp + 34, cyp + 8, 11, '#7f1d1d', true);
-    tx(f.intent.text + ' \u00B7 ' + f.intent.dmg + ' exact', cxp + 34, cyp + 19, 10.5, '#444');
-  });
-  y += Math.ceil(foes.length / 2) * 28 + 4;
-  if (st.screen === 'battle') {
-    // Feedback log strip: last two resolved echoes, exact numbers.
-    rr(X + 16, y, Wd - 32, 34, 7, '#17384a');
-    tx('LOG \u00B7 ' + st.log[0], X + 26, y + 10, 10.5, '#eaf4f4');
-    tx(st.log[1], X + 26, y + 24, 10.5, '#9fd8e8');
-    y += 38;
-  }
-  if (st.screen === 'resolved') {
-    y += 4;
-    tx('LOG', X + 16, y, 12, '#7a4d00', true); y += 17;
-    for (const line of st.log.slice(-5)) y = wrap(line, X + 16, y, Wd - 32, 11, '#555', 13.5) + 1;
-  }
-}
-
-function drawBattle(st) {
-  ctx.fillStyle = '#10222e'; ctx.fillRect(0, 0, 1024, 640);
-  // Headline: decision + number + loss in one line.
-  rr(0, 0, 1024, 52, 0, st.screen === 'resolved' ? '#14532d' : '#c81e2b');
-  tx(st.screen === 'resolved'
-    ? 'ECHO CANCELLED FOR 9 HP — THE 18 HP FRIENDLY-FIRE NEVER LANDED'
-    : 'YOUR FIREBALL ECHOES IN 2 TURNS ONTO YOUR OWN FLANK: 18 HP — CANCEL FOR 9?',
-    512, 27, 21, '#fff', true, 'center');
-  // Sub-bar: title + echo meter gauge + relic charges.
+function drawQueue(st) {
+  rr(0, 566, RAIL_X, 38, 0, '#17384a');
   const pend = st.echoes.filter(e => !e.cancelled);
   const next = pend.length ? Math.min(...pend.map(e => e.dueIn)) : 0;
-  tx('ORDER ECHO', 14, 72, 23, '#ffd670', true);
-  rr(196, 56, 548, 32, 8, '#17384a', '#2e86ab');
-  const ff = pend.some(e => e.friendly && e.side === 'hero');
-  tx('ECHO QUEUE  ' + pend.length + ' pending  \u00B7  next echo in ' + next +
-    ' turns  \u00B7  ' + (ff ? '18 HP friendly-fire due' : 'no friendly-fire due'),
-    470, 73, 15, '#fff', true, 'center');
-  rr(754, 56, 256, 32, 8, '#17384a', '#c9a227');
-  tx('relic charges: ' + st.relicCharges + '  \u00B7  cancel = 9 HP', 882, 73, 14, '#ffe9a8', true, 'center');
+  tx('ECHOES ' + pend.length + ' \u00B7 NEXT +' + next +
+    (st.screen === 'battle' ? ' \u00B7 18 DUE' : ''),
+    18, 586, 16, '#fff', true);
+  let x = 330;
+  for (const e of pend.slice(0, 8)) {
+    circ(x, 585, 14, e.friendly ? '#c81e2b' : '#1d5fc4', '#fff');
+    tx('+' + e.dueIn, x, 586, 12.5, '#fff', true, 'center');
+    x += 36;
+  }
+  tx('ROUND ' + st.round, RAIL_X - 18, 586, 15, '#9fd8e8', true, 'right');
+}
+function drawIntents(st, X, y) {
+  tx('INTENTS', X, y, 14, '#7a4d00', true);
+  const SH = { 'Hush Hound': 'Hound', 'Echo Archer': 'Archer', 'Bell Wraith': 'Wraith',
+    'Twice-Told Knight': 'Knight', 'Static Imp': 'Imp', 'Repeater': 'Repeat' };
+  const foes = st.units.filter(u => u.side === 'foe' && u.hp > 0 && !u.boss);
+  foes.forEach((f, i) => {
+    const target = (f.intent.text.split('\u2192')[1] || '').trim();
+    tx((SH[f.name] || f.name) + '\u2192' + target + ' ' + f.intent.dmg,
+      X + (i % 2) * 114, y + 22 + Math.floor(i / 2) * 21, 13.5, '#7f1d1d', true);
+  });
+}
+function drawRail(st) {
+  rr(RAIL_X, 46, 256, 558, 0, '#fdfaf2');
+  line(RAIL_X + 1, 46, RAIL_X + 1, 604, '#d8c9a3', 2);
+  const X = RAIL_X + 16, Wd = 224;
+  tx('ORDER ECHO', X, 68, 27, '#14213d', true);
+  tx('EVERY ORDER ECHOES IN 2 TURNS', X, 94, 13.5, '#7a4d00', true);
+  const fc = orderForecast(st);
+  if (st.screen === 'resolved') {
+    rr(X, OPT_TOP, Wd, 74, 9, '#e7f6ec', '#2e7d4f');
+    tx('A. CANCELLED', X + 14, OPT_TOP + 20, 17, '#14532d', true);
+    tx('paid 9 \u00B7 Joss 24 HP', X + 14, OPT_TOP + 46, 15, '#333');
+    rr(X, OPT_TOP + 84, Wd, 74, 9, '#fde2e4', '#c81e2b');
+    tx('B. LET IT FIRE', X + 14, OPT_TOP + 104, 17, '#7f1d1d', true);
+    tx('lose 18 \u00B7 Joss 6 HP', X + 14, OPT_TOP + 130, 15, '#333');
+    tx('NET +9 HP, exact', X, OPT_TOP + 186, 18, '#14532d', true);
+    tx('Knight 85% roll 58: HIT, 13', X, OPT_TOP + 214, 14.5, '#333');
+    drawIntents(st, X, 368);
+    return;
+  }
+  const opts = [
+    ['1  LET IT FIRE', 'kill 2 \u00B7 Joss 24\u21926', '#fde2e4', '#c81e2b'],
+    ['2  CANCEL ECHO', 'pay 9 \u00B7 Joss safe', '#e7f6ec', '#2e7d4f'],
+    ['3  REDIRECT', '1 relic \u00B7 hit boss', '#e3f0ff', '#1d5fc4'],
+  ];
+  opts.forEach(([a, b, fill, edge], i) => {
+    const y = OPT_TOP + i * (OPT_H + OPT_GAP);
+    rr(X, y, Wd, OPT_H, 9, fill, edge);
+    tx(a, X + 14, y + 20, 18, edge, true);
+    tx(b, X + 14, y + 43, 15.5, '#333');
+  });
+  // Itemised preview: hit% breakdown + miss-why + echo price.
+  const y = 316;
+  rr(X, y, Wd, 78, 9, '#fff6e3', '#c9a227');
+  const taxed = fc ? fc.hits.find(h => h.hitPct < 100) : null;
+  if (taxed) {
+    tx('KNIGHT ' + taxed.hitPct + '% =100\u221215 COVER', X + 14, y + 19, 15, '#7a4d00', true);
+    tx('roll ' + taxed.roll + ' HIT \u00B7 miss = 13 lost', X + 14, y + 42, 14.5, '#333');
+  }
+  tx('ECHO +2: JOSS 24\u21926', X + 14, y + 64, 15.5, '#c81e2b', true);
+  // Terrain prices the echo, one line.
+  const joss = st.units.find(u => u.name === 'Joss');
+  const price = i => echoPriceOnTerrain(st, fc.caster, fc.skill, joss, i).total;
+  tx('ECHO BY TILE', X, 414, 14, '#1d4d2b', true);
+  tx('FOREST' + price(2) + ' \u00B7 WET' + price(4) + ' \u00B7 HUSH' +
+    price(8) + ' \u00B7 BELL' + price(7), X, 438, 14, '#14213d', true);
+  // Boss law-break.
+  const boss = st.units.find(u => u.boss);
+  rr(X, 456, Wd, 56, 9, '#2b1035');
+  tx('SECOND VOICE ' + (boss ? boss.hp : 0), X + 14, 475, 17, '#f3c6ff', true);
+  tx('echoes \u00D72 \u00B7 Toll\u2192Senn 8', X + 14, 498, 14.5, '#e9d5ff');
+  drawIntents(st, X, 530);
+}
+function drawBattle(st) {
+  ctx.fillStyle = '#10222e'; ctx.fillRect(0, 0, 1024, 640);
+  rr(0, 0, 1024, 46, 0, st.screen === 'resolved' ? '#14532d' : '#c81e2b');
+  tx(st.screen === 'resolved'
+    ? 'ECHO CANCELLED FOR 9 \u2014 THE 18 HP NEVER LANDED'
+    : 'FIREBALL ECHOES ONTO JOSS IN 2 TURNS: 18 HP \u2014 CANCEL FOR 9?',
+    512, 24, 21, '#fff', true, 'center');
   drawBoard(st);
-  drawStrips(st);
-  drawRight(st);
+  drawQueue(st);
+  drawRail(st);
   if (st.banner && st.screen === 'resolved') {
-    rr(110, 258, 420, 76, 12, 'rgba(20,83,45,0.93)', '#ffd670');
-    tx(st.banner, 320, 286, 38, '#fff', true, 'center');
-    tx('paid 9 \u00B7 saved 18 \u00B7 net +9 HP, exact', 320, 316, 16, '#d9f99d', true, 'center');
+    rr(150, 262, 400, 72, 12, 'rgba(20,83,45,0.93)', '#ffd670');
+    tx(st.banner, 350, 290, 36, '#fff', true, 'center');
+    tx('paid 9 \u00B7 saved 18 \u00B7 net +9', 350, 318, 16, '#d9f99d', true, 'center');
   } else if (st.banner) {
-    rr(70, 250, 460, 70, 12, 'rgba(16,34,46,0.92)', '#ffd670');
-    tx(st.banner, 300, 286, 24, '#fff', true, 'center');
+    rr(130, 262, 440, 64, 12, 'rgba(16,34,46,0.92)', '#ffd670');
+    tx(st.banner, 350, 295, 23, '#fff', true, 'center');
   }
   drawFooter(st);
 }
 
 function drawFooter(st) {
-  rr(0, 602, 1024, 38, 0, '#0a1822');
-  tx('36 battles  \u00B7  16 classes  \u00B7  80 skills  \u00B7  60 combos  \u00B7  12 bosses  \u00B7  ' +
-    '36 relics  \u00B7  24 foes  \u00B7  18 terrains  \u00B7  every command echoes in 2 turns',
-    512, 621, 15.5, '#ffd670', true, 'center');
+  rr(0, 604, 1024, 36, 0, '#0a1822');
+  tx('36 battles \u00B7 16 classes \u00B7 80 skills \u00B7 60 combos \u00B7 12 bosses \u00B7 ' +
+    '36 relics \u00B7 24 foes \u00B7 18 terrains',
+    512, 623, 16, '#ffd670', true, 'center');
 }
 
 function drawCodex(st) {
   ctx.fillStyle = '#10222e'; ctx.fillRect(0, 0, 1024, 640);
   rr(0, 0, 1024, 52, 0, '#17384a');
   tx('CODEX — 16 CLASSES, 80 SKILLS, 60 COMBOS, 12 BOSSES', 512, 27, 22, '#ffd670', true, 'center');
-  tx('every skill echoes in 2 turns — terrain reprices the landing: forest 9 \u00B7 wet 22 \u00B7 hush 0 \u00B7 bell 21',
+  tx('every skill echoes in 2 turns \u00B7 cover taxes hit%: full cover 85% = 100 \u221215, miss-why itemised',
     512, 72, 15, '#cfe8ec', false, 'center');
   // 16 class cards, 4x4.
   CLASSES.forEach((c, i) => {

@@ -1,5 +1,7 @@
-// ORDER ECHO simulation. Deterministic: no hit% RNG anywhere. Every
-// number the forecast shows is the number that happens, itemised.
+// ORDER ECHO simulation. Itemised hit% preview: cover is the only
+// accuracy tax (full cover -15%, light cover -5%), the roll is a
+// deterministic hash shown in the forecast before you confirm, and
+// a miss logs exactly why (MISSED 85% - FULL COVER) and what was lost.
 // A command (move, attack, skill) is recorded with its aim vector and
 // re-fires exactly LAW.echoDelay turns later from the unit's then-tile.
 'use strict';
@@ -116,7 +118,7 @@ function coverState() {
   st.log = [
     'R5 ECHO Tolling 13\u21927 halved by Forest (33\u219226)',
     'R5 PUSH Hound into Shallows: Fireball steams +4',
-    'R6 preview exact, no hit%: every terrain modifier priced before you confirm.',
+    'R6 preview itemised: Knight 85% = 100 -15 full cover, roll 58, HIT.',
   ];
   return st;
 }
@@ -179,7 +181,17 @@ function forecastHit(st, caster, skill, target, isEcho) {
     combo = comboFor(target.statuses[0], skill.status);
     if (combo) { parts.push([combo.name, combo.bonus]); total += combo.bonus; }
   }
-  return { total: Math.max(0, total), parts, combo,
+  // Itemised accuracy: 100 base, full cover -15, light cover -5.
+  // The roll is deterministic (round/caster/target hash) and printed
+  // in the preview, so HIT/MISS is known before confirming; the
+  // miss-why line states the tax and the damage that would be lost.
+  const hitTax = skill.dmg > 0 ? (cover >= 3 ? 15 : cover ? 5 : 0) : 0;
+  const hitPct = 100 - hitTax;
+  const roll = (st.round * 37 + caster.id * 17 + target.id * 29) % 100;
+  return { total: Math.max(0, total), parts, combo, hitPct, hitTax, roll,
+    willHit: roll < hitPct,
+    missWhy: hitTax ? 'MISSED ' + hitPct + '% \u2014 ' +
+      (cover >= 3 ? 'FULL COVER' : 'COVER') + ' -' + hitTax : '',
     kills: skill.dmg > 0 && total >= target.hp, hpAfter: target.hp - total };
 }
 
@@ -251,6 +263,12 @@ function applyHit(st, source, skill, target, isEcho) {
       terrainAt(st, target.x, target.y).name === 'Hush Tiles') {
     st.log.push('ECHO: ' + skill.name + ' fizzles on the Hush tile under ' +
       target.name + ' \u2014 0 HP. Silence is a tile you can stand on.');
+    return f;
+  }
+  if (!f.willHit) { // itemised miss: why, and exactly what was lost
+    st.log.push((isEcho ? 'ECHO ' : '') + f.missWhy + ': ' + source.name +
+      '\u2019s ' + skill.name + ' loses ' + f.total + ' dmg, ' + target.name +
+      ' stays ' + target.hp + ' HP (roll ' + f.roll + ' vs ' + f.hitPct + '%).');
     return f;
   }
   if (skill.dmg < 0) { // healing skill
